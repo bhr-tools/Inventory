@@ -1,13 +1,9 @@
 // HTTP client for the Inventory API. Every call returns the decoded JSON or
 // throws an ApiError whose message can be shown to the user.
 
-export class ApiError extends Error {
-  constructor(message, status, data) {
-    super(message);
-    this.status = status;
-    this.data = data;
-  }
-}
+import { ApiError } from '/kit/js/errors.js';
+
+export { ApiError };
 
 let unauthorizedHandler = () => {};
 
@@ -51,14 +47,6 @@ const id = encodeURIComponent;
 
 // Calls answering { items, boxes } hand back the whole inventory.
 export const api = {
-  auth: {
-    status: () => get('/api/auth/status'),
-    setup: (password) => post('/api/auth/setup', { password }),
-    login: (password) => post('/api/auth/login', { password }),
-    logout: () => post('/api/auth/logout'),
-    changePassword: (oldPassword, newPassword) =>
-      post('/api/auth/change-password', { old_password: oldPassword, new_password: newPassword }),
-  },
 
   inventory: () => get('/api/inventory'),
 

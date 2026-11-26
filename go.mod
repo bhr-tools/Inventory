@@ -1,8 +1,11 @@
-module github.com/ben/inventory
+module github.com/bhr-tools/inventory
 
 go 1.26.0
 
-require modernc.org/sqlite v1.60.1
+require (
+	github.com/bhr-tools/kit v0.1.13
+	modernc.org/sqlite v1.60.1 // indirect
+)
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect

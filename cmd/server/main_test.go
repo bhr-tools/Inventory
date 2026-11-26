@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ben/inventory/internal/db"
+	"github.com/bhr-tools/inventory/internal/api"
+	"github.com/bhr-tools/inventory/internal/db"
 )
 
 func TestHandlerRoutes(t *testing.T) {
@@ -15,7 +16,11 @@ func TestHandlerRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h := newHandler(store, true)
+	a, err := api.New(store, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(store, a)
 
 	tests := []struct {
 		path, wantBody string
@@ -23,7 +28,8 @@ func TestHandlerRoutes(t *testing.T) {
 	}{
 		{"/", "<title>Inventory</title>", 200},
 		{"/js/app.js", "class App", 200},
-		{"/css/style.css", "rose-pine.css", 200},
+		{"/css/style.css", "/kit/css/kit.css", 200},
+		{"/kit/js/overlay.js", "openModal", 200},
 		{"/healthz", "ok", 200},
 		{"/api/inventory", `"items":[]`, 200},
 		{"/embed.go", "", 404}, // source files are not served

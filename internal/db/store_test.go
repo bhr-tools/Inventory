@@ -490,7 +490,7 @@ func TestAttachmentLifecycle(t *testing.T) {
 	if a.Filename != "Facture.pdf" || a.Size != 8 {
 		t.Fatalf("attachment: %+v", a)
 	}
-	if _, err := os.Stat(filepath.Join(s.files, a.ID)); err != nil {
+	if _, err := os.Stat(s.files.Path(a.ID)); err != nil {
 		t.Fatalf("file on disk: %v", err)
 	}
 	got, _ := s.Item(tool.ID)
@@ -523,7 +523,7 @@ func TestAttachmentLifecycle(t *testing.T) {
 	if n, err := s.PurgeAttachments(time.Now().Add(time.Minute)); err != nil || n != 1 {
 		t.Fatalf("purge: %d %v", n, err)
 	}
-	if _, err := os.Stat(filepath.Join(s.files, a.ID)); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.files.Path(a.ID)); !os.IsNotExist(err) {
 		t.Fatalf("file still on disk: %v", err)
 	}
 	if _, err := s.RestoreAttachment(a.ID); !errors.Is(err, ErrNotFound) {
@@ -536,7 +536,7 @@ func TestAttachmentLifecycle(t *testing.T) {
 	if n, _ := s.PurgeAttachments(time.Now().Add(time.Minute)); n != 1 {
 		t.Fatalf("orphans purged: %d", n)
 	}
-	if _, err := os.Stat(filepath.Join(s.files, b.ID)); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.files.Path(b.ID)); !os.IsNotExist(err) {
 		t.Fatal("orphan file still on disk")
 	}
 	if _, err := s.AddAttachment("missing", AttachmentInput{Filename: "a"}, strings.NewReader("x")); !errors.Is(err, ErrNotFound) {

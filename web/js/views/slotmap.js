@@ -4,7 +4,7 @@
 // Boxes view (b), so a map only offers boxes that exist.
 
 import { h } from '../dom.js';
-import { openModal, toast } from '../ui/overlay.js';
+import { openModal, toast } from '/kit/js/overlay.js';
 import { parseSlot, slotName } from '../slots.js';
 
 /** Every box: the configured ones and those only used by slots, sorted. */

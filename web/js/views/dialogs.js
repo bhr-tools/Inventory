@@ -1,7 +1,7 @@
 // Small dialogs: swap two slots by their ids, change tags, type a quantity.
 
 import { h } from '../dom.js';
-import { openModal } from '../ui/overlay.js';
+import { openModal } from '/kit/js/overlay.js';
 import { attachCompletion } from '../ui/complete.js';
 import { canonicalSlot } from '../slots.js';
 import { tokenUnderCaret, tagSuggestions, slotSuggestions, slotSummary } from '../suggest.js';

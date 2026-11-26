@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/ben/inventory/internal/db"
+	"github.com/bhr-tools/inventory/internal/db"
 )
 
 // inventory returns everything: the web app searches on its own copy, which

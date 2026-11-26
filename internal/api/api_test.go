@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ben/inventory/internal/db"
+	"github.com/bhr-tools/inventory/internal/db"
 )
 
 func newTestAPI(t *testing.T) http.Handler {
@@ -20,7 +20,16 @@ func newTestAPI(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return New(store, true).Handler()
+	return mustAPI(t, store, true).Handler()
+}
+
+func mustAPI(t *testing.T, store *db.Store, noAuth bool) *API {
+	t.Helper()
+	a, err := New(store, noAuth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) (int, map[string]any) {
@@ -159,15 +168,16 @@ func TestAttachments(t *testing.T) {
 	}
 	defer store.Close()
 	// With a password set, only a session or a signed link opens a file.
-	if err := store.SetInitialPassword("secret"); err != nil {
+	locked := mustAPI(t, store, false)
+	if err := locked.auth.SetInitialPassword("secret"); err != nil {
 		t.Fatal(err)
 	}
-	h := New(store, false).Handler()
+	h := locked.Handler()
 	tool, err := store.CreateItem(db.ItemInput{Kind: "gear", Type: "tool", Name: "Multimeter", Brand: "Fluke", Model: "117", Serial: "SN-42"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	authed := New(store, true).Handler() // same store, no login needed: for uploads
+	authed := mustAPI(t, store, true).Handler() // same store, no login needed: for uploads
 
 	pdf := []byte("%PDF-1.4\n% invoice\n")
 	code, item := upload(t, authed, tool.ID, map[string][]byte{"Facture Fluke.pdf": pdf, "evil.html": []byte("<html><script>alert(1)</script>")})

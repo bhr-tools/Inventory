@@ -2,7 +2,7 @@
 // renames its sub-tags, and renaming onto an existing tag merges the two.
 
 import { h, clear } from '../dom.js';
-import { openModal, promptDialog, confirmDialog, toast } from '../ui/overlay.js';
+import { openModal, promptDialog, confirmDialog, toast } from '/kit/js/overlay.js';
 import { api } from '../api.js';
 
 export function openTags(app) {

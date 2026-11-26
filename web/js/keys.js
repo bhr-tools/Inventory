@@ -1,86 +1,63 @@
-// Vim-style keyboard control. One window-level handler decides, in order:
-//   1. Escape closes the topmost popover or dialog;
-//   2. while a dialog is open, other keys belong to it;
-//   3. while typing in a field (the search or any other), keys belong to it;
-//   4. otherwise keys are commands for the result list.
-// Components that handle a key themselves call preventDefault(), and this
-// handler then ignores it.
+// Inventory's key table, run by the kit (keys.js): Escape, dialogs and
+// fields first, then these bindings, for the result list. The ? help is
+// built from it (views/help.js adds the search syntax).
 
-import { escapeTopLayer, topModal, isPopoverOpen } from './ui/overlay.js';
-import { isTextInput } from './dom.js';
+import { initKeys as kitKeys } from '/kit/js/keys.js';
 import { openHelp } from './views/help.js';
 import { openTags } from './views/tags.js';
 
+const VIEWS = ['parts', 'gear', 'shopping'];
+
 export function initKeys(app) {
-  let pendingG = 0;
+  const enter = () => {
+    const row = app.cursorRow();
+    if (row?.kind === 'empty') app.add({ slot: row.slot });
+    else app.edit();
+  };
+  // Pairs are one line of the help, run by their hidden halves.
+  const table = () => [
+    { keys: ['/'], label: 'Search (from anywhere)', group: 'Search', run: () => app.focusSearch() },
+    { keys: ['i'], hidden: true, run: () => app.focusSearch() },
+    { keys: ['↓', '↑'], label: 'Move while typing (or Ctrl+J/K)', group: 'Search' },
+    { keys: ['Enter'], label: 'Leave the search, keep the results', group: 'Search' },
+    { keys: ['Esc'], label: 'Leave the search; again clears it', group: 'Search' },
 
-  const updateMode = () => app.renderStatus();
-  document.addEventListener('focusin', updateMode);
-  document.addEventListener('focusout', () => setTimeout(updateMode, 0));
+    { keys: ['j', 'k'], label: 'Next / previous', group: 'Results' },
+    { keys: ['j', 'ArrowDown'], hidden: true, run: () => app.moveCursor(1) },
+    { keys: ['k', 'ArrowUp'], hidden: true, run: () => app.moveCursor(-1) },
+    { keys: ['gg', 'G'], label: 'First / last', group: 'Results' },
+    { keys: ['gg'], hidden: true, run: () => app.moveCursorTo(0) },
+    { keys: ['G'], hidden: true, run: () => app.moveCursorTo(-1) },
+    { keys: ['Enter', 'e'], label: 'Edit the item', group: 'Results', run: enter },
+    { keys: [' '], label: 'Select (then act on the selection)', group: 'Results', run: () => app.toggleSelection() },
+    { keys: ['a', 'q'], label: 'Add an item (the same form as edit)', group: 'Results', run: () => app.add() },
+    { keys: ['+', '-'], label: 'One more / one less', group: 'Results' },
+    { keys: ['+', '='], hidden: true, run: () => app.changeQuantity(app.cursorItem(), 1) },
+    { keys: ['-'], hidden: true, run: () => app.changeQuantity(app.cursorItem(), -1) },
+    { keys: ['x'], label: 'Type the quantity', group: 'Results', run: () => app.setQuantity() },
+    { keys: ['f'], label: 'Attach files (or drop them on the details)', group: 'Results', run: () => app.pickFiles() },
+    { keys: ['o'], label: 'Open the first file', group: 'Results', run: () => app.openFirstFile() },
+    { keys: ['m'], label: 'Move, on the map of the box', group: 'Results', run: () => app.moveTargets() },
+    { keys: ['s'], label: 'Swap: tap a used slot on the map', group: 'Results', run: () => app.swap() },
+    { keys: ['t'], label: 'Add or remove tags', group: 'Results', run: () => app.tagTargets() },
+    { keys: ['A'], label: 'Archive gear (broken, lost, sold), or restore it', group: 'Results', run: () => app.toggleArchive() },
+    { keys: ['d'], label: 'Delete', group: 'Results', run: () => app.remove() },
+    { keys: ['u'], label: 'Undo', group: 'Results', run: () => app.undo() },
 
-  window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.isComposing) return;
+    { digit: true, label: 'Parts / gear / to buy', group: 'Views', helpKeys: ['1', '2', '3'], run: (n) => VIEWS[n - 1] && app.setView(VIEWS[n - 1]) },
+    { keys: ['b'], label: 'Boxes, as grids', group: 'Views', run: () => app.openGrid() },
+    { keys: ['T'], label: 'Tags', group: 'Views', run: () => openTags(app) },
+    { keys: ['?'], label: 'This help', group: 'Views', run: () => openHelp(table()) },
+    { keys: ['Escape'], hidden: true, run: () => app.escape() },
 
-    if (e.key === 'Escape') {
-      if (escapeTopLayer()) {
-        e.preventDefault();
-        return;
-      }
-      if (isTextInput(document.activeElement)) {
-        e.preventDefault();
-        document.activeElement.blur();
-        return;
-      }
-    }
-    if (topModal() || isPopoverOpen() || isTextInput(e.target)) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (listKey(e.key)) e.preventDefault();
-  });
-
-  function listKey(key) {
-    if (key === 'g') {
-      if (Date.now() - pendingG < 1000) {
-        pendingG = 0;
-        app.moveCursorTo(0);
-      } else {
-        pendingG = Date.now();
-      }
-      return true;
-    }
-    pendingG = 0;
-    switch (key) {
-      case 'j': case 'ArrowDown': app.moveCursor(1); return true;
-      case 'k': case 'ArrowUp': app.moveCursor(-1); return true;
-      case 'G': app.moveCursorTo(-1); return true;
-      case 'e': case 'Enter': {
-        const row = app.cursorRow();
-        if (row?.kind === 'empty') app.add({ slot: row.slot });
-        else app.edit();
-        return true;
-      }
-      case 'a': case 'q': app.add(); return true;
-      case '+': case '=': app.changeQuantity(app.cursorItem(), 1); return true;
-      case '-': app.changeQuantity(app.cursorItem(), -1); return true;
-      case 'x': app.setQuantity(); return true;
-      // 1 2 3, or & é " on AZERTY: the tabs.
-      case '1': case '&': app.setView('parts'); return true;
-      case '2': case 'é': app.setView('gear'); return true;
-      case '3': case '"': app.setView('shopping'); return true;
-      case 'f': app.pickFiles(); return true;
-      case 'o': app.openFirstFile(); return true;
-      case ' ': app.toggleSelection(); return true;
-      case 'm': app.moveTargets(); return true;
-      case 's': app.swap(); return true;
-      case 't': app.tagTargets(); return true;
-      case 'T': openTags(app); return true;
-      case 'A': app.toggleArchive(); return true;
-      case 'd': app.remove(); return true;
-      case 'u': app.undo(); return true;
-      case 'b': app.openGrid(); return true;
-      case '/': case 'i': app.focusSearch(); return true;
-      case '?': openHelp(); return true;
-      case 'Escape': app.escape(); return true;
-    }
-    return false;
-  }
+    // Handled by the box grid dialog itself: listed for the help.
+    { keys: ['h', 'j', 'k', 'l'], label: 'Move', group: 'Box grid' },
+    { keys: ['[', ']'], label: 'Previous / next box', group: 'Box grid' },
+    { keys: ['Enter'], label: 'Show the slot', group: 'Box grid' },
+    { keys: ['a'], label: 'Add to the slot', group: 'Box grid' },
+    { keys: ['s'], label: 'Swap: on the first slot, then the second', group: 'Box grid' },
+    { keys: ['D'], label: 'Delete the box (only when empty)', group: 'Box grid' },
+  ];
+  app.keyTable = table;
+  kitKeys({ table, onMode: () => app.renderStatus() });
 }

@@ -3,12 +3,11 @@ package db
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/bhr-tools/kit/files"
 )
 
 // MaxAttachmentSize is the largest accepted file.
@@ -55,23 +54,6 @@ type AttachmentInput struct {
 	Label       string
 }
 
-func cleanFilename(name string) string {
-	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
-	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
-		}
-		return r
-	}, strings.TrimSpace(name))
-	if name == "" || name == "." || name == "/" {
-		name = "file"
-	}
-	if r := []rune(name); len(r) > 200 {
-		name = string(r[:200])
-	}
-	return name
-}
-
 // GuessLabel picks a label from the file name and type when none was given.
 func GuessLabel(filename, contentType string) string {
 	n := strings.ToLower(filename)
@@ -88,9 +70,8 @@ func GuessLabel(filename, contentType string) string {
 	return ""
 }
 
-// AddAttachment stores a file for an item. The content is streamed to a
-// temporary file, synced, then renamed, so a failed upload leaves nothing
-// behind. Files above MaxAttachmentSize are refused.
+// AddAttachment stores a file for an item (kit/files: written atomically,
+// at most MaxAttachmentSize).
 func (s *Store) AddAttachment(itemID string, in AttachmentInput, content io.Reader) (Attachment, error) {
 	if !attachmentLabels[in.Label] {
 		return Attachment{}, invalid("The label is invoice, manual, photo, datasheet or empty")
@@ -100,55 +81,27 @@ func (s *Store) AddAttachment(itemID string, in AttachmentInput, content io.Read
 	} else if !ok {
 		return Attachment{}, ErrNotFound
 	}
-	if err := os.MkdirAll(s.files, 0o750); err != nil {
-		return Attachment{}, fmt.Errorf("create attachments directory: %w", err)
-	}
-	tmp, err := os.CreateTemp(s.files, ".upload-*")
-	if err != nil {
-		return Attachment{}, err
-	}
-	defer os.Remove(tmp.Name()) // a no-op once renamed
-	size, err := io.Copy(tmp, io.LimitReader(content, MaxAttachmentSize+1))
-	if err == nil && size > MaxAttachmentSize {
-		err = invalid("Files are at most %d MB", MaxAttachmentSize>>20)
-	}
-	if err == nil && size == 0 {
-		err = invalid("The file is empty")
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return Attachment{}, err
-	}
-
 	a := Attachment{
 		ID:          newID(),
 		ItemID:      itemID,
-		Filename:    cleanFilename(in.Filename),
+		Filename:    files.CleanFilename(in.Filename),
 		ContentType: in.ContentType,
-		Size:        size,
 		Label:       in.Label,
 		CreatedAt:   now(),
 	}
-	if err := os.Rename(tmp.Name(), s.attachmentPath(a.ID)); err != nil {
+	size, err := s.files.Save(a.ID, content)
+	if err != nil {
 		return Attachment{}, err
 	}
+	a.Size = size
 	_, err = s.db.Exec(`INSERT INTO attachments (`+attachmentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.ItemID, a.Filename, a.ContentType, a.Size, a.Label, a.CreatedAt)
 	if err != nil {
-		os.Remove(s.attachmentPath(a.ID))
+		s.files.Remove(a.ID)
 		return Attachment{}, err
 	}
 	_, _ = s.db.Exec(`UPDATE items SET updated_at = ? WHERE id = ?`, now(), itemID)
 	return a, nil
-}
-
-func (s *Store) attachmentPath(id string) string {
-	return filepath.Join(s.files, id)
 }
 
 // GetAttachment returns a live attachment.
@@ -160,19 +113,6 @@ func (s *Store) GetAttachment(id string) (Attachment, error) {
 	return a, err
 }
 
-// OpenAttachment opens the file of a live attachment.
-func (s *Store) OpenAttachment(id string) (Attachment, *os.File, error) {
-	a, err := s.GetAttachment(id)
-	if err != nil {
-		return Attachment{}, nil, err
-	}
-	f, err := os.Open(s.attachmentPath(a.ID))
-	if errors.Is(err, os.ErrNotExist) {
-		return Attachment{}, nil, ErrNotFound
-	}
-	return a, f, err
-}
-
 // UpdateAttachment renames or relabels an attachment; nil leaves a field as it is.
 func (s *Store) UpdateAttachment(id string, filename, label *string) (Attachment, error) {
 	a, err := s.GetAttachment(id)
@@ -180,7 +120,7 @@ func (s *Store) UpdateAttachment(id string, filename, label *string) (Attachment
 		return Attachment{}, err
 	}
 	if filename != nil {
-		a.Filename = cleanFilename(*filename)
+		a.Filename = files.CleanFilename(*filename)
 	}
 	if label != nil {
 		if !attachmentLabels[*label] {
@@ -241,20 +181,13 @@ func (s *Store) PurgeAttachments(cutoff time.Time) (int, error) {
 		return 0, err
 	}
 	for _, id := range ids {
-		if err := os.Remove(s.attachmentPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.files.Remove(id); err != nil {
 			return 0, err
 		}
 		if _, err := s.db.Exec(`DELETE FROM attachments WHERE id = ?`, id); err != nil {
 			return 0, err
 		}
 	}
-	// Uploads interrupted by a crash.
-	if leftovers, _ := filepath.Glob(filepath.Join(s.files, ".upload-*")); leftovers != nil {
-		for _, f := range leftovers {
-			if info, err := os.Stat(f); err == nil && info.ModTime().Before(time.Now().Add(-time.Hour)) {
-				os.Remove(f)
-			}
-		}
-	}
+	s.files.CleanLeftovers() // uploads interrupted by a crash
 	return len(ids), nil
 }

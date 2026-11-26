@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ben/inventory/internal/db"
+	"github.com/bhr-tools/inventory/internal/db"
 )
 
 // CSV columns. Slots and tags never contain spaces, so they are separated by

@@ -5,7 +5,7 @@
 // takes a type, its brand, reference, serial number and warranty end instead.
 
 import { h, isMobile } from '../dom.js';
-import { openModal, topModal } from '../ui/overlay.js';
+import { openModal, topModal } from '/kit/js/overlay.js';
 import { similarItems } from '../search.js';
 import { normalize, parsePrice } from '../text.js';
 import { parseSlot } from '../slots.js';

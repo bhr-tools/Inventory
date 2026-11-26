@@ -3,12 +3,14 @@
 
 import { api, ApiError, onUnauthorized } from './api.js';
 import { h, icon, clear, isMobile } from './dom.js';
-import { openModal, openMenu, closeAllModals, topModal, toast } from './ui/overlay.js';
+import { openModal, openMenu, closeAllModals, topModal, toast } from '/kit/js/overlay.js';
 import { parseQuery, indexItem, search, highlight } from './search.js';
 import { parseSlot, slotName, compareSlots } from './slots.js';
 import { slotSummary } from './suggest.js';
 import { formatPrice } from './text.js';
 import { initKeys } from './keys.js';
+import { createLock } from '/kit/js/lock.js';
+import { createUndo } from '/kit/js/undo.js';
 import { openSwap, openTagDialog, openQuantityDialog } from './views/dialogs.js';
 import { openGrid } from './views/grid.js';
 import { openTags } from './views/tags.js';
@@ -48,8 +50,8 @@ class App {
     this.slotBanner = null;
     this.cursor = 0;
     this.selected = new Set();
-    this.undoStack = [];
-    this.auth = { no_auth: false, has_password: true, authenticated: false };
+    this.undos = createUndo({ toast }); // u
+    this.lockScreen = createLock({ appName: 'Inventory', onUnlocked: () => this.afterLogin() });
   }
 
   async boot() {
@@ -65,7 +67,7 @@ class App {
     $('tab-add').addEventListener('click', () => this.add());
     $('more-button').append(icon('more'));
     $('more-button').addEventListener('click', (e) => this.openMoreMenu(e.currentTarget));
-    $('status-help').addEventListener('click', () => openHelp());
+    $('status-help').addEventListener('click', () => openHelp(this.keyTable()));
     for (const v of VIEWS) {
       $(`tab-${v}`).addEventListener('click', () => (v === 'gear' && this.archived ? this.setArchived(false) : this.setView(v)));
     }
@@ -73,17 +75,11 @@ class App {
     onUnauthorized(() => this.showLogin());
     initKeys(this);
 
-    let status;
     try {
-      status = await api.auth.status();
+      await this.lockScreen.start();
     } catch (err) {
-      return this.showFatal(err);
+      this.showFatal(err);
     }
-    this.auth = status;
-    if (!status.no_auth && !status.has_password) return this.showSetup();
-    if (!status.authenticated) return this.showLogin();
-    await this.load();
-    if (!isMobile()) this.search.focus();
   }
 
   async load() {
@@ -741,19 +737,26 @@ class App {
   }
 
   /** Records how to undo the last change and offers it in a toast. */
-  done(message, undo) {
-    if (undo) this.undoStack.push({ message, undo });
-    if (this.undoStack.length > 50) this.undoStack.shift();
-    toast(message, { type: 'success', action: undo ? { label: 'Undo', run: () => this.undo() } : null });
+  /** Says what was done; with undo (a call answering the inventory), u takes it back. */
+  done(message, undo, { quiet = false } = {}) {
+    if (!undo) {
+      toast(message, { type: 'success' });
+      return;
+    }
+    this.undos.push({
+      label: message,
+      undo: async () => {
+        const data = await this.run(undo);
+        if (data === undefined) return false; // said why; kept to try again
+        if (data?.items && data?.boxes) this.setInventory(data);
+        else await this.load();
+        return true;
+      },
+    }, { quiet });
   }
 
-  async undo() {
-    const entry = this.undoStack.pop();
-    if (!entry) return toast('Nothing to undo');
-    const data = await this.run(entry.undo);
-    if (data?.items && data?.boxes) this.setInventory(data);
-    else if (data !== undefined) await this.load();
-    if (data !== undefined) toast(`Undone: ${entry.message}`);
+  undo() {
+    return this.undos.run();
   }
 
   /** Undo for an edit: put back copies of the items as they are now. */
@@ -884,7 +887,7 @@ class App {
     } else if (before.to_buy && !item.to_buy) {
       this.done(`${item.name}: restocked (${item.quantity})`, undo);
     } else {
-      this.undoStack.push({ message: `quantity of ${item.name}`, undo });
+      this.done(`Quantity of ${item.name}`, undo, { quiet: true });
     }
   }
 
@@ -975,10 +978,10 @@ class App {
       { label: 'Import CSV…', icon: 'upload', run: () => this.importCSV() },
       { label: 'Export CSV', icon: 'download', run: () => this.exportCSV() },
       'separator',
-      { label: 'Keyboard shortcuts', icon: 'help', hint: '?', run: () => openHelp() },
-      ...(this.auth.no_auth ? [] : [
-        { label: 'Change password', icon: 'key', run: () => this.changePassword() },
-        { label: 'Lock', icon: 'lock', run: () => this.lock() },
+      { label: 'Keyboard shortcuts', icon: 'help', hint: '?', run: () => openHelp(this.keyTable()) },
+      ...(this.lockScreen.status.no_auth ? [] : [
+        { label: 'Change password', icon: 'key', run: () => this.lockScreen.changePassword() },
+        { label: 'Lock', icon: 'lock', run: () => this.lockScreen.lock() },
       ]),
     ]);
   }
@@ -1017,110 +1020,13 @@ class App {
   // Authentication
   // -------------------------------------------------------------------------
 
-  passwordForm({ title, intro, fields, submitLabel, dismissible, onSubmit }) {
-    const error = h('div', { class: 'form-error', hidden: true });
-    const inputs = fields.map((f) => h('input', {
-      type: 'password', class: 'input', placeholder: f.placeholder, autocomplete: f.autocomplete, attrs: { 'aria-label': f.label },
-    }));
-    const submit = h('button', { type: 'submit', class: 'button primary wide' }, submitLabel);
-    const form = h('form', { class: 'auth-form' },
-      intro ? h('p', { class: 'dialog-message' }, intro) : null,
-      error,
-      fields.map((f, i) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, f.label), inputs[i])),
-      submit);
-    let modal;
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      error.hidden = true;
-      submit.disabled = true;
-      try {
-        const message = await onSubmit(inputs.map((i) => i.value));
-        if (message) {
-          error.textContent = message;
-          error.hidden = false;
-        } else {
-          modal.close();
-        }
-      } catch (err) {
-        error.textContent = err.message;
-        error.hidden = false;
-      } finally {
-        submit.disabled = false;
-      }
-    });
-    modal = openModal({ title, body: form, className: 'dialog auth', dismissible });
-    return modal;
-  }
-
-  showSetup() {
-    closeAllModals({ keepUndismissible: false });
-    this.passwordForm({
-      title: 'Welcome to Inventory',
-      intro: 'Choose a master password to protect this instance. You can change it later.',
-      fields: [
-        { label: 'Master password', placeholder: 'At least 4 characters', autocomplete: 'new-password' },
-        { label: 'Confirm password', placeholder: 'Repeat the password', autocomplete: 'new-password' },
-      ],
-      submitLabel: 'Set password and continue',
-      dismissible: false,
-      onSubmit: async ([password, confirm]) => {
-        if (password.length < 4) return 'The password must be at least 4 characters long.';
-        if (password !== confirm) return 'The passwords do not match.';
-        await api.auth.setup(password);
-        this.afterLogin();
-        return null;
-      },
-    });
-  }
-
   showLogin() {
-    if (topModal()?.el.classList.contains('auth')) return;
-    closeAllModals({ keepUndismissible: false });
-    this.auth.authenticated = false;
-    this.passwordForm({
-      title: 'Inventory is locked',
-      intro: 'Enter your master password to unlock.',
-      fields: [{ label: 'Password', placeholder: 'Master password', autocomplete: 'current-password' }],
-      submitLabel: 'Unlock',
-      dismissible: false,
-      onSubmit: async ([password]) => {
-        if (!password) return 'Enter your password.';
-        await api.auth.login(password);
-        this.afterLogin();
-        return null;
-      },
-    });
+    this.lockScreen.showLogin();
   }
 
   async afterLogin() {
-    this.auth = { ...this.auth, has_password: true, authenticated: true };
     await this.load();
     if (!isMobile()) this.search.focus();
-  }
-
-  changePassword() {
-    this.passwordForm({
-      title: 'Change password',
-      fields: [
-        { label: 'Current password', placeholder: 'Current master password', autocomplete: 'current-password' },
-        { label: 'New password', placeholder: 'At least 4 characters', autocomplete: 'new-password' },
-        { label: 'Confirm new password', placeholder: 'Repeat the new password', autocomplete: 'new-password' },
-      ],
-      submitLabel: 'Update password',
-      dismissible: true,
-      onSubmit: async ([current, next, confirm]) => {
-        if (next.length < 4) return 'The new password must be at least 4 characters long.';
-        if (next !== confirm) return 'The new passwords do not match.';
-        await api.auth.changePassword(current, next);
-        toast('Password updated. Other devices were signed out.', { type: 'success' });
-        return null;
-      },
-    });
-  }
-
-  async lock() {
-    await this.run(() => api.auth.logout());
-    this.showLogin();
   }
 
   showFatal(err) {

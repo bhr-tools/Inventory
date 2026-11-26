@@ -4,7 +4,7 @@
 // D deletes the box, once it is empty.
 
 import { h, clear, isTextInput } from '../dom.js';
-import { openModal, promptDialog, confirmDialog, toast } from '../ui/overlay.js';
+import { openModal, promptDialog, confirmDialog, toast } from '/kit/js/overlay.js';
 import { parseSlot, slotName, isBoxId } from '../slots.js';
 import { api } from '../api.js';
 

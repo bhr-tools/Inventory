@@ -1,12 +1,13 @@
 // Floating layers: popovers (anchored menus that become bottom sheets on
-// phones), a stack of modal dialogs, and toasts. Escape and outside clicks are
-// handled here, for every layer, in one place.
+// phones), a stack of modal dialogs (full-screen pages pushed from the right
+// on phones), and toasts. Escape and outside clicks are handled here, for
+// every layer, in one place. Styles: css/overlay.css.
 
-import { h, icon, isMobile } from '../dom.js';
+import { h, icon, isMobile } from './dom.js';
 
 // iOS ignores interactive-widget=resizes-content: the keyboard covers the page
 // instead of shrinking it. Expose the visible area so that dialogs and bottom
-// sheets can sit above the keyboard (see the phone rules in style.css).
+// sheets can sit above the keyboard (overlay.css reads --vv-*).
 const viewport = window.visualViewport;
 if (viewport) {
   const sync = () => {
@@ -20,6 +21,8 @@ if (viewport) {
   sync();
 }
 
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 // ---------------------------------------------------------------------------
 // Popover
 // ---------------------------------------------------------------------------
@@ -27,21 +30,28 @@ if (viewport) {
 let popover = null; // { el, backdrop, anchor, onClose }
 
 /**
- * Shows `content` next to `anchor` (desktop) or as a bottom sheet (phone).
- * Only one popover is open at a time. Returns a function closing it.
+ * Shows `content` next to `anchor` (desktop) or as a bottom sheet with a
+ * title and a close button (phone). `point` ({ x, y }) places it at the
+ * pointer instead of under the anchor (context menus). Only one popover is
+ * open at a time. Returns a function closing it.
  */
-export function openPopover(anchor, content, { onClose, title, className = '' } = {}) {
+export function openPopover(anchor, content, { onClose, title, className = '', point = null } = {}) {
   closePopover();
   const sheet = isMobile();
   const el = h('div', { class: ['popover', sheet && 'sheet', className], attrs: { role: 'dialog' } },
-    sheet ? h('div', { class: 'sheet-handle' }) : null,
-    sheet && title ? h('div', { class: 'sheet-title' }, title) : null,
+    sheet ? h('div', { class: 'sheet-head' },
+      h('div', { class: 'sheet-title' }, title || ''),
+      h('button', { type: 'button', class: 'icon-button', title: 'Close', attrs: { 'aria-label': 'Close' }, onclick: () => closePopover() }, icon('close')))
+      : null,
     content);
   const backdrop = sheet ? h('div', { class: 'sheet-backdrop', onclick: () => closePopover() }) : null;
   if (backdrop) document.body.append(backdrop);
   document.body.append(el);
   popover = { el, backdrop, anchor, onClose };
-  if (!sheet) positionPopover(el, anchor);
+  if (!sheet) {
+    const at = point && { getBoundingClientRect: () => ({ left: point.x, right: point.x, top: point.y, bottom: point.y, width: 0, height: 0 }) };
+    positionPopover(el, at || anchor);
+  }
   anchor?.classList.add('is-open');
   return closePopover;
 }
@@ -65,7 +75,9 @@ export function isPopoverOpen() {
 function positionPopover(el, anchor) {
   const margin = 8;
   const a = anchor.getBoundingClientRect();
-  el.style.minWidth = `${Math.max(a.width, 180)}px`;
+  // As wide as a field button; a wider anchor (a list row) leaves the
+  // popover at its content's width.
+  el.style.minWidth = `${a.width <= 340 ? Math.max(a.width, 180) : 180}px`;
   const p = el.getBoundingClientRect();
   let top = a.bottom + 4;
   if (top + p.height > window.innerHeight - margin && a.top - p.height - 4 > margin) top = a.top - p.height - 4;
@@ -89,7 +101,7 @@ window.addEventListener('resize', () => {
 });
 
 /**
- * A list of choices for a popover: items are
+ * A list of choices for a popover: items are 'separator' or
  * { label, icon?, hint?, selected?, danger?, className?, run }.
  */
 export function menuList(items) {
@@ -107,9 +119,19 @@ export function menuList(items) {
       item.hint ? h('span', { class: 'menu-hint' }, item.hint) : null)));
 }
 
-/** Opens a menu of items under anchor. */
+/** Opens a menu of items under anchor. Falsy items are skipped. */
 export function openMenu(anchor, items, options) {
-  return openPopover(anchor, menuList(items), options);
+  return openPopover(anchor, menuList(items.filter(Boolean)), options);
+}
+
+/**
+ * Opens the app's own menu in place of the browser's, at the pointer of a
+ * contextmenu event (a bottom sheet on phones).
+ */
+export function openContextMenu(e, items, options = {}) {
+  e.preventDefault();
+  e.stopPropagation();
+  return openPopover(null, menuList(items.filter(Boolean)), { ...options, point: { x: e.clientX, y: e.clientY } });
 }
 
 // ---------------------------------------------------------------------------
@@ -119,34 +141,38 @@ export function openMenu(anchor, items, options) {
 const modals = []; // stack, top last
 
 /**
- * Opens a modal dialog. On phones it is a page pushed from the right, closed
- * by its back button or by swiping from the left edge.
+ * Opens a modal dialog: centred on a desktop, a full-screen page pushed from
+ * the right on a phone, closed by its back button or a swipe from the left
+ * edge.
  *   title     header text (omit for a custom header inside `body`; '' for a
  *             header with no title)
  *   back      text of the close button on phones (default "Cancel" for
- *             forms, "← Back" otherwise)
- *   action    { label, run }: a button in the header (phones: on the right)
+ *             forms, "Back" otherwise). With a footer and no `back`, phones
+ *             leave it out: the footer's own Cancel / Done is in thumb reach
+ *   action    { label, run }: a header button (phones: on the right)
  *   body      element(s)
  *   footer    element(s), typically buttons
  *   dismissible  false for dialogs that must not be closed (login)
  *   onClose   called once when the modal closes
- *   onEscape  overrides what Escape does (default: close)
- * Returns { el, close, action }.
+ *   onEscape  overrides what Escape, the back button and the swipe do
+ *             (default: close) — e.g. to ask "Discard changes?"
+ * Returns { el, overlay, action, close }.
  */
 export function openModal({ title, back, action, body, footer, className = '', dismissible = true, autofocus = true, onClose, onEscape }) {
   // Pages that only show something go back; forms are cancelled.
-  back ??= action || footer ? 'Cancel' : '← Back';
+  const footerCloses = back == null && !!footer;
+  back ??= action || footer ? 'Cancel' : 'Back';
   const actionButton = action
     ? h('button', { type: 'button', class: 'modal-action', onclick: () => action.run() }, action.label)
     : null;
-  const box = h('div', { class: ['modal', className], tabIndex: -1, attrs: { role: 'dialog', 'aria-modal': 'true' } },
+  const box = h('div', { class: ['modal', className, footerCloses && 'footer-closes'], tabIndex: -1, attrs: { role: 'dialog', 'aria-modal': 'true' } },
     title != null ? h('div', { class: 'modal-header' },
       dismissible
         ? h('button', { type: 'button', class: 'modal-close', title: 'Close (Esc)', attrs: { 'aria-label': back }, onclick: () => handle.onEscape() },
-          h('span', { class: 'close-text' }, back), icon('close'))
+          h('span', { class: 'close-text' }, icon('chevronLeft'), back), icon('close'))
         : null,
       h('h2', { class: 'modal-title' }, title),
-      actionButton || (isMobile() ? h('span', { class: 'modal-spacer' }) : null))
+      actionButton || h('span', { class: 'modal-spacer' }))
       : null,
     h('div', { class: 'modal-body' }, body),
     footer ? h('div', { class: 'modal-footer' }, footer) : null);
@@ -180,6 +206,13 @@ export function openModal({ title, back, action, body, footer, className = '', d
       onClose?.();
     },
   };
+  // A field left with blur() drops focus on <body>, out of reach of the
+  // dialog's own key handlers: hand it back to the dialog.
+  box.addEventListener('focusout', () => setTimeout(() => {
+    if (!closed && topModal() === handle && (document.activeElement === document.body || !document.activeElement)) {
+      box.focus({ preventScroll: true });
+    }
+  }, 0));
   modals.push(handle);
   document.body.append(overlay);
   document.body.classList.add('has-modal');
@@ -190,8 +223,6 @@ export function openModal({ title, back, action, body, footer, className = '', d
   requestAnimationFrame(() => overlay.classList.add('open'));
   return handle;
 }
-
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Phones: dragging a page from the left edge to the right goes back. */
 function swipeBack(overlay, box, goBack) {
@@ -233,9 +264,7 @@ export function closeAllModals({ keepUndismissible = true } = {}) {
   }
 }
 
-/**
- * Handles Escape for the topmost layer. Returns true when something was closed.
- */
+/** Handles Escape for the topmost layer. Returns true when something was closed. */
 export function escapeTopLayer() {
   if (closePopover()) return true;
   const m = topModal();
@@ -264,17 +293,22 @@ export function confirmDialog(title, message, { okText = 'Confirm', cancelText =
         ok.click();
       }
     });
-    requestAnimationFrame(() => ok.focus());
+    // At once: a key pressed right after must reach this dialog, not the
+    // field that opened it.
+    ok.focus();
   });
 }
 
-/** Resolves to the trimmed text entered, or null when cancelled or empty. */
-export function promptDialog(title, { value = '', placeholder = '', okText = 'Save' } = {}) {
+/**
+ * Asks for a line of text. Resolves to the text, or null when cancelled (or,
+ * without allowEmpty, when left empty; with it, an empty answer is '').
+ */
+export function promptDialog(title, { value = '', placeholder = '', okText = 'Save', maxLength = 200, allowEmpty = false } = {}) {
   return new Promise((resolve) => {
     let answer = null;
-    const input = h('input', { type: 'text', class: 'input', value, placeholder, maxLength: 200, autocomplete: 'off' });
+    const input = h('input', { type: 'text', class: 'input', value, placeholder, maxLength, autocomplete: 'off' });
     const submit = () => {
-      answer = input.value.trim() || null;
+      answer = input.value.trim() || (allowEmpty ? '' : null);
       m.close();
     };
     input.addEventListener('keydown', (e) => {
@@ -293,7 +327,9 @@ export function promptDialog(title, { value = '', placeholder = '', okText = 'Sa
       ],
       onClose: () => resolve(answer),
     });
-    requestAnimationFrame(() => input.select());
+    // At once, like the focus: selected a frame later, the text would swallow
+    // the first letters typed right after the shortcut.
+    input.select();
   });
 }
 

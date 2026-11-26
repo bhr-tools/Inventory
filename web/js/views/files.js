@@ -3,7 +3,7 @@
 // viewer iOS opens from a home screen app), renamed, relabelled or deleted.
 
 import { h, isMobile } from '../dom.js';
-import { promptDialog, openMenu, toast } from '../ui/overlay.js';
+import { promptDialog, openMenu, toast } from '/kit/js/overlay.js';
 import { api } from '../api.js';
 
 const LABELS = ['invoice', 'manual', 'photo', 'datasheet', ''];
