@@ -38,6 +38,7 @@
   --r-lg: 0;
   --r-xl: 0;
   --r-full: 0;
+  --r-sheet: 0;
   --font-body: var(--body);
   --font-mono: var(--mono);
 
@@ -799,13 +800,11 @@ select.input { cursor: pointer; }
 .status-mode.insert { background: var(--accent); color: var(--on-ink); }
 .status-selection { color: var(--select); }
 
-/* The kit's day field (datefield.js): underlined like the other fields, square days. */
+/* The kit's day field (datefield.js): underlined like the other fields. */
 .date-field.is-open > .date-input { border-bottom: 2px solid var(--accent); box-shadow: none; }
-.cal-day { border-radius: 0; }
 .cal-title { font: 700 14px var(--cond); letter-spacing: 0.04em; text-transform: uppercase; }
 
 /* The bar of group actions (kit selbar.js), square and ruled like the rest. */
-.selection-bar, .selection-action { border-radius: 0; }
 .selection-bar { border-color: var(--ink); box-shadow: none; }
 .selection-count { color: var(--select); font-family: var(--mono); }
 .selection-action { font: 600 12px var(--cond); letter-spacing: 0.08em; text-transform: uppercase; }
@@ -878,7 +877,6 @@ html, button, input, select, textarea, .row, .cell, .map-cell { touch-action: ma
     background: var(--paper);
   }
   .tab {
-    flex-direction: row; /* the kit's tab bar stacks icon and label */
     justify-content: center;
     align-items: center;
     height: var(--tabbar);
@@ -888,12 +886,11 @@ html, button, input, select, textarea, .row, .cell, .map-cell { touch-action: ma
     text-transform: uppercase;
   }
   .tab.active .tab-label { text-underline-offset: 6px; }
-  .tab-label { padding: 8px 0; } /* room for the underline: the kit clips the label (ellipsis) */
   .tab-key { display: none; }
   .tab-count { font-size: 12px; }
   .tab-add { display: inline-flex; color: var(--accent); }
   :root { --tabbar-h: calc(var(--tabbar) + 2px); } /* the kit's bars sit above it (and its rule) */
-  .selection-bar { border-radius: 0; border-width: 2px; }
+  .selection-bar { border-width: 2px; }
   .row.selected { background: color-mix(in srgb, var(--select) 12%, transparent); }
   body.has-modal .tabs { display: none; }
 
@@ -934,7 +931,6 @@ html, button, input, select, textarea, .row, .cell, .map-cell { touch-action: ma
     box-shadow: none;
   }
   .sheet .sheet-title { display: block; padding: 8px 16px; border-bottom: 1px solid var(--rule); font: 700 13px var(--cond); letter-spacing: 0.08em; text-transform: uppercase; }
-  .popover.sheet { border-radius: 0; }
   .sheet .sheet-head { padding: 0 8px 0 0; border-bottom: 1px solid var(--rule); }
   .sheet .sheet-head > .sheet-title { flex: 1; border-bottom: 0; }
   .sheet .cal { padding: 8px 12px 0; }

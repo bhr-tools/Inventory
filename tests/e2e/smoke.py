@@ -5,6 +5,7 @@ to $OUT.
 """
 import os
 import sys
+from datetime import date
 from playwright.sync_api import sync_playwright, expect
 
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:18931")
@@ -321,9 +322,11 @@ def desktop(browser):
     form.locator('input[aria-label="Reference"]').fill("DHP482")
     form.locator('input[aria-label="Serial number"]').fill("SN 4821-77")
     # The kit's day field, not a native date input: typed, then read on leaving it.
-    form.locator('input[aria-label="Warranty until"]').fill("31/3/2027")
+    # Two years ahead, so the warranty stays valid whatever the day the test runs.
+    end = date(date.today().year + 2, 3, 31)
+    form.locator('input[aria-label="Warranty until"]').fill(f"31/3/{end.year}")
     form.locator('input[aria-label="Warranty until"]').press("Tab")
-    expect(form.locator('input[aria-label="Warranty until"]')).to_have_value("Wed 31 Mar 2027")
+    expect(form.locator('input[aria-label="Warranty until"]')).to_have_value(f"{end:%a} 31 Mar {end.year}")
     assert form.locator('input[type="date"]').count() == 0
     form.locator('input[aria-label="Tag"]').type("power")
     form.locator('input[aria-label="Tag"]').press("Enter")
@@ -333,7 +336,7 @@ def desktop(browser):
     expect(rows(page)).to_have_count(1)
     expect(rows(page).first).to_contain_text("SN 4821-77")
     # The warranty shows in the details only.
-    expect(rows(page).first).not_to_contain_text("2027")
+    expect(rows(page).first).not_to_contain_text(str(end.year))
     expect(page.locator(".preview-title")).to_have_text("Perceuse visseuse")
     expect(page.locator(".preview .warranty")).to_contain_text("valid")
 

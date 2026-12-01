@@ -10,6 +10,7 @@ import { slotSummary } from './suggest.js';
 import { formatPrice } from './text.js';
 import { initKeys } from './keys.js';
 import { createLock } from '/kit/js/lock.js';
+import { displayKey } from '/kit/js/keymap.js';
 import { createUndo } from '/kit/js/undo.js';
 import { createSelection } from '/kit/js/select.js';
 import { selectionBar } from '/kit/js/selbar.js';
@@ -71,6 +72,7 @@ class App {
     $('more-button').append(icon('more'));
     $('more-button').addEventListener('click', (e) => this.openMoreMenu(e.currentTarget));
     $('status-help').addEventListener('click', () => openHelp(this.keyTable()));
+    VIEWS.forEach((v, i) => { $(`tab-${v}`).querySelector('.tab-key').textContent = displayKey(String(i + 1)); });
     for (const v of VIEWS) {
       $(`tab-${v}`).addEventListener('click', () => (v === 'gear' && this.archived ? this.setArchived(false) : this.setView(v)));
     }
