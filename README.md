@@ -95,11 +95,11 @@ Press `?` in the app for the cheatsheet.
 | `Enter` / `Esc` | Leave the search (`Esc` again clears it) |
 | `j` / `k`, `gg` / `G` | Next / previous, first / last |
 | `Enter` or `e` | Edit the item |
-| `Space` | Select (actions then apply to the selection) |
+| `Space`, Ctrl+click, Shift+click | Select (actions then apply to the selection; phones: ⋯ → Select items) |
 | `a` | Add an item |
 | `+` / `-` | One more / one less (at 0, it goes to the shopping list) |
 | `x` | Type the quantity |
-| `1` / `2` / `3` (`&` / `é` / `"` on AZERTY) | Parts / gear / shopping |
+| `&` / `é` / `"` (the 1 / 2 / 3 keys) | Parts / gear / shopping |
 | `f` / `o` | Attach files / open the first file |
 | `m` | Move, on the map of the box |
 | `s` | Swap with another slot, on the map |

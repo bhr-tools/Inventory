@@ -17,7 +17,6 @@ export function initKeys(app) {
   // Pairs are one line of the help, run by their hidden halves.
   const table = () => [
     { keys: ['/'], label: 'Search (from anywhere)', group: 'Search', run: () => app.focusSearch() },
-    { keys: ['i'], hidden: true, run: () => app.focusSearch() },
     { keys: ['↓', '↑'], label: 'Move while typing (or Ctrl+J/K)', group: 'Search' },
     { keys: ['Enter'], label: 'Leave the search, keep the results', group: 'Search' },
     { keys: ['Esc'], label: 'Leave the search; again clears it', group: 'Search' },
@@ -29,7 +28,7 @@ export function initKeys(app) {
     { keys: ['gg'], hidden: true, run: () => app.moveCursorTo(0) },
     { keys: ['G'], hidden: true, run: () => app.moveCursorTo(-1) },
     { keys: ['Enter', 'e'], label: 'Edit the item', group: 'Results', run: enter },
-    { keys: [' '], label: 'Select (then act on the selection)', group: 'Results', run: () => app.toggleSelection() },
+    { keys: [' '], label: 'Select (or Ctrl+click, Shift+click)', group: 'Results', run: () => app.toggleSelection() },
     { keys: ['a', 'q'], label: 'Add an item (the same form as edit)', group: 'Results', run: () => app.add() },
     { keys: ['+', '-'], label: 'One more / one less', group: 'Results' },
     { keys: ['+', '='], hidden: true, run: () => app.changeQuantity(app.cursorItem(), 1) },

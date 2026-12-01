@@ -11,6 +11,8 @@ import { formatPrice } from './text.js';
 import { initKeys } from './keys.js';
 import { createLock } from '/kit/js/lock.js';
 import { createUndo } from '/kit/js/undo.js';
+import { createSelection } from '/kit/js/select.js';
+import { selectionBar } from '/kit/js/selbar.js';
 import { openSwap, openTagDialog, openQuantityDialog } from './views/dialogs.js';
 import { openGrid } from './views/grid.js';
 import { openTags } from './views/tags.js';
@@ -49,7 +51,8 @@ class App {
     this.rows = []; // { kind: 'item', item } | { kind: 'empty', slot }
     this.slotBanner = null;
     this.cursor = 0;
-    this.selected = new Set();
+    this.selected = createSelection(); // Space, Ctrl/Shift+click, or taps in select mode
+    this.selecting = false; // select mode (⋯ → Select items): a click selects instead of opening
     this.undos = createUndo({ toast }); // u
     this.lockScreen = createLock({ appName: 'Inventory', onUnlocked: () => this.afterLogin() });
   }
@@ -73,6 +76,14 @@ class App {
     }
     this.initDrop();
     onUnauthorized(() => this.showLogin());
+    this.selectionBar = selectionBar({
+      actions: [
+        { label: 'Tags', icon: 'tag', hint: 't', run: () => this.tagTargets() },
+        { label: 'Move', icon: 'grid', hint: 'm', run: () => this.moveTargets() },
+        { label: 'Delete', icon: 'trash', hint: 'd', danger: true, run: () => this.remove() },
+      ],
+      onClear: () => this.clearSelection(),
+    });
     initKeys(this);
 
     try {
@@ -116,7 +127,7 @@ class App {
       for (const t of withParents) this.tagCounts.set(t, (this.tagCounts.get(t) || 0) + 1);
     }
     this.knownBoxes = new Set(boxes.map((b) => b.id));
-    for (const id of [...this.selected]) if (!this.byId.has(id)) this.selected.delete(id);
+    this.selected.retain([...this.byId.keys()]);
     this.runSearch();
     const i = cursorId ? this.rows.findIndex((r) => r.item?.id === cursorId) : -1;
     if (i >= 0) this.cursor = i;
@@ -152,6 +163,7 @@ class App {
     this.view = view;
     this.archived = false;
     this.selected.clear();
+    this.selecting = false;
     this.syncURL();
     this.runSearch();
     this.cursor = 0;
@@ -163,6 +175,7 @@ class App {
     this.view = 'gear';
     this.archived = on;
     this.selected.clear();
+    this.selecting = false;
     this.syncURL();
     this.runSearch();
     this.cursor = 0;
@@ -360,7 +373,8 @@ class App {
   }
 
   renderRow(row, i, terms) {
-    const onclick = () => {
+    const onclick = (e) => {
+      if (row.item && this.selectClick(e, row.item)) return;
       this.cursor = i;
       this.render();
       if (isMobile()) this.openPreviewSheet();
@@ -645,6 +659,7 @@ class App {
     $('shopping-count').textContent = toBuy ? String(toBuy) : '';
     $('shopping-count').classList.toggle('alert', toBuy > 0);
     $('status-selection').textContent = this.selected.size ? `${this.selected.size} selected` : '';
+    this.selectionBar?.update(this.selected.size, { selecting: this.selecting, prompt: isMobile() ? 'Tap items to select' : 'Click items to select' });
   }
 
   // -------------------------------------------------------------------------
@@ -702,16 +717,42 @@ class App {
   toggleSelection() {
     const it = this.cursorItem();
     if (!it) return;
-    if (this.selected.has(it.id)) this.selected.delete(it.id);
-    else this.selected.add(it.id);
+    this.selected.toggle(it.id);
     this.cursor = Math.min(this.rows.length - 1, this.cursor + 1);
     this.render();
   }
 
+  /**
+   * A click on an item row: Shift selects the range from the last one clicked,
+   * Ctrl/Cmd (or any click while selecting) adds or removes it. Returns false
+   * for a plain click, which shows the item.
+   */
+  selectClick(e, item) {
+    const order = this.rows.filter((r) => r.item).map((r) => r.item.id);
+    if (!this.selected.click(e, item.id, order)) {
+      if (!this.selecting) return false;
+      this.selected.toggle(item.id);
+    }
+    this.cursor = this.rows.findIndex((r) => r.item?.id === item.id);
+    this.render();
+    return true;
+  }
+
+  /** Select mode, from the ⋯ menu (phones have no Space or Ctrl). */
+  startSelecting() {
+    this.selecting = true;
+    this.render();
+  }
+
+  clearSelection() {
+    this.selecting = false;
+    this.selected.clear();
+    this.render();
+  }
+
   escape() {
-    if (this.selected.size) {
-      this.selected.clear();
-      this.render();
+    if (this.selected.size || this.selecting) {
+      this.clearSelection();
     } else if (this.query) {
       this.setQuery('');
     }
@@ -790,6 +831,7 @@ class App {
     const data = await this.run(() => api.items.move(items.map((it) => it.id), slot));
     if (!data) return;
     this.selected.clear();
+    this.selecting = false;
     this.setInventory(data);
     this.done(items.length === 1 ? `Moved “${items[0].name}” to ${slot}` : `Moved ${items.length} items to ${slot}`, undo);
   }
@@ -964,7 +1006,7 @@ class App {
     const res = await this.run(() => api.items.remove(items.map((it) => it.id)));
     if (!res) return;
     closeAllModals();
-    for (const it of items) this.selected.delete(it.id);
+    this.selecting = false;
     await this.load();
     const removed = res.items;
     this.done(removed.length === 1 ? `Deleted “${removed[0].name}”` : `Deleted ${removed.length} items`, () => api.items.restore(removed));
@@ -972,6 +1014,10 @@ class App {
 
   openMoreMenu(anchor) {
     openMenu(anchor, [
+      this.selecting || this.selected.size
+        ? { label: 'Stop selecting', icon: 'close', hint: 'Esc', run: () => this.clearSelection() }
+        : { label: 'Select items', icon: 'select', hint: 'Space', run: () => this.startSelecting() },
+      'separator',
       { label: 'Boxes', icon: 'grid', hint: 'b', run: () => this.openGrid() },
       { label: 'Tags', icon: 'tag', hint: 'T', run: () => openTags(this) },
       'separator',

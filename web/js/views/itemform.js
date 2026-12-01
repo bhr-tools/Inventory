@@ -6,6 +6,7 @@
 
 import { h, isMobile } from '../dom.js';
 import { openModal, topModal } from '/kit/js/overlay.js';
+import { dateField } from '/kit/js/datefield.js';
 import { similarItems } from '../search.js';
 import { normalize, parsePrice } from '../text.js';
 import { parseSlot } from '../slots.js';
@@ -69,18 +70,19 @@ export function openItemForm(app, { item = null, kind = 'part', name = '', slot 
     [...new Set(app.items.map((it) => it.brand).filter(Boolean))].sort().map((b) => h('option', { value: b })));
   const model = text(item?.model, { class: 'input mono', maxLength: 100, attrs: { 'aria-label': 'Reference', autocapitalize: 'characters' } });
   const serial = text(item?.serial, { class: 'input mono', maxLength: 100, attrs: { 'aria-label': 'Serial number', autocapitalize: 'characters' } });
-  const warranty = h('input', { type: 'date', class: 'input mono', value: item?.warranty_until || '', attrs: { 'aria-label': 'Warranty until' } });
+  const warranty = dateField({ value: item?.warranty_until || '', placeholder: 'No warranty', label: 'Warranty until' });
+  warranty.input.classList.add('mono');
   const archived = h('input', { type: 'checkbox', checked: item?.status === 'archived' });
   const gearFields = h('div', { class: 'form-group' },
     field('Type', type, types, typePicks),
     h('div', { class: 'field-grid' }, field('Brand', brand, brands), field('Reference', model)),
-    h('div', { class: 'field-grid' }, field('Serial no.', serial), field('Warranty until', warranty)),
+    h('div', { class: 'field-grid' }, field('Serial no.', serial), field('Warranty until', warranty.el)),
     editing
       ? h('label', { class: 'field-check' }, archived, 'Archived: broken, lost or sold, kept on record')
       : h('span', { class: 'field-info' }, 'No slot and no count for gear. Attach the invoice once it is added.'));
 
   // Both: what it cost, per unit for a part. Shown only in the details.
-  const price = text(item?.price ? (item.price / 100).toFixed(2) : '', { class: 'input mono', placeholder: '€', maxLength: 14, inputMode: 'decimal', attrs: { 'aria-label': 'Price' } });
+  const price = text(item?.price ? (item.price / 100).toFixed(2) : '', { class: 'input mono', maxLength: 14, inputMode: 'decimal', attrs: { 'aria-label': 'Price' } });
   const priceField = field('Price', h('div', { class: 'price-input' }, price, h('span', { class: 'price-unit' }, '€')),
     h('span', { class: 'field-info' }));
 
@@ -201,7 +203,7 @@ export function openItemForm(app, { item = null, kind = 'part', name = '', slot 
     const typed = tagInput.value.trim().replace(/^#/, '');
     tagSuggest.replaceChildren(...tagSuggestions(app, typed, { start: 0, end: tagInput.value.length }, { exclude: state.tags })
       .slice(0, typed ? 6 : 4)
-      .map((s) => h('button', { type: 'button', class: 'pick tag-chip suggest', onclick: () => addTag(s.label) }, `+ ${s.label}`)));
+      .map((s) => h('button', { type: 'button', class: 'pick tag-chip pick-suggest', onclick: () => addTag(s.label) }, `+ ${s.label}`)));
   }
 
   /** The types already used, as one-tap picks (the one typed shows chosen). */
@@ -212,7 +214,7 @@ export function openItemForm(app, { item = null, kind = 'part', name = '', slot 
       .slice(0, 8)
       .map((t) => h('button', {
         type: 'button',
-        class: ['pick', 'tag-chip', t === typed ? 'active' : 'suggest'],
+        class: ['pick', 'tag-chip', t === typed ? 'active' : 'pick-suggest'],
         attrs: { 'aria-pressed': String(t === typed) },
         onclick: () => {
           type.value = t === typed ? '' : t;

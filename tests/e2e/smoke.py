@@ -130,7 +130,7 @@ def desktop(browser):
     expect(form.locator(".chip-slot")).to_have_count(1)
     expect(form.locator(".chip-slot")).to_contain_text("A-1")
     form.locator('input[aria-label="Tag"]').type("to")
-    form.locator(".pick.suggest", has_text="tool").click()
+    form.locator(".pick.pick-suggest", has_text="tool").click()
     expect(form.locator(".tag-chip").first).to_contain_text("tool")
     shot(page, "05-form-new")
     page.keyboard.press("Control+Enter")
@@ -282,6 +282,14 @@ def desktop(browser):
     page.keyboard.press(" ")
     page.keyboard.press(" ")
     expect(page.locator("#status-selection")).to_have_text("2 selected")
+    # The kit's bar of group actions shows at the bottom; Ctrl+click adds a row,
+    # and again removes it.
+    bar = page.locator(".selection-bar")
+    expect(bar.locator(".selection-count")).to_have_text("2 selected")
+    rows(page).first.click(modifiers=["Control"])
+    expect(bar.locator(".selection-count")).to_have_text("1 selected")
+    rows(page).first.click(modifiers=["Control"])
+    expect(bar.locator(".selection-count")).to_have_text("2 selected")
     page.keyboard.press("t")
     page.locator(".modal input").type("bench")
     page.keyboard.press("Enter")
@@ -312,7 +320,11 @@ def desktop(browser):
     form.locator('input[aria-label="Brand"]').fill("Makita")
     form.locator('input[aria-label="Reference"]').fill("DHP482")
     form.locator('input[aria-label="Serial number"]').fill("SN 4821-77")
-    form.locator('input[aria-label="Warranty until"]').fill("2027-03-31")
+    # The kit's day field, not a native date input: typed, then read on leaving it.
+    form.locator('input[aria-label="Warranty until"]').fill("31/3/2027")
+    form.locator('input[aria-label="Warranty until"]').press("Tab")
+    expect(form.locator('input[aria-label="Warranty until"]')).to_have_value("Wed 31 Mar 2027")
+    assert form.locator('input[type="date"]').count() == 0
     form.locator('input[aria-label="Tag"]').type("power")
     form.locator('input[aria-label="Tag"]').press("Enter")
     shot(page, "15-gear-add")
@@ -425,6 +437,9 @@ def desktop(browser):
     azerty(page, "&")
 
     page.keyboard.press("?")
+    # The view keys show as typed on AZERTY, without Shift.
+    views = page.locator(".help-row", has_text="Parts / gear / to buy").locator("kbd")
+    expect(views).to_have_text(["&", "é", '"'])
     shot(page, "09-help")
     page.keyboard.press("Escape")
 
@@ -539,6 +554,28 @@ def phone(browser, state):
     expect(sheet.locator(".file-row")).to_have_count(3)
     expect(sheet.locator(".file-label").nth(2)).to_have_text("photo")
     shot(page, "17-phone-gear")
+
+    # Select mode, from the ⋯ menu: taps select instead of opening, the bar of
+    # actions sits above the tab bar, Cancel (×) leaves it.
+    page.locator(".modal-close").last.tap()
+    page.locator("#tab-parts").tap()
+    page.locator("#more-button").tap()
+    page.locator(".menu-item", has_text="Select items").tap()
+    bar = page.locator(".selection-bar")
+    expect(bar.locator(".selection-count")).to_have_text("Tap items to select")
+    rows(page).nth(0).tap()
+    rows(page).nth(1).tap()
+    expect(bar.locator(".selection-count")).to_have_text("2 selected")
+    expect(page.locator(".preview-sheet")).to_have_count(0)
+    page.wait_for_timeout(300)  # the bar slides in
+    tabs = page.locator(".tabs").bounding_box()
+    b = bar.bounding_box()
+    assert b["y"] + b["height"] <= tabs["y"], (b, tabs)
+    shot(page, "18-phone-select")
+    bar.locator(".selection-close").tap()
+    expect(bar).to_be_hidden()
+    rows(page).nth(0).tap()
+    expect(page.locator(".preview-sheet")).to_be_visible()
     ctx.close()
 
 
