@@ -425,9 +425,22 @@ class App {
   }
 
   renderPreview() {
-    const pane = clear($('preview'));
-    pane.append(this.previewContent());
-    this.renderSheet();
+    // A quantity being typed survives a redraw (the answer to a +/− that
+    // arrives meanwhile): the field drawn again keeps its text and the focus.
+    const typing = this.editingQty && document.activeElement?.classList.contains('qty-edit') ? document.activeElement.value : null;
+    this.redrawing = true;
+    try {
+      const pane = clear($('preview'));
+      pane.append(this.previewContent());
+      this.renderSheet();
+    } finally {
+      this.redrawing = false;
+    }
+    if (typing === null) return;
+    const input = (this.sheet ? this.sheet.body : $('preview')).querySelector('.qty-edit');
+    if (!input) return;
+    input.value = typing;
+    input.focus();
   }
 
   /**
@@ -570,7 +583,7 @@ class App {
         finish(false);
       }
     });
-    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('blur', () => { if (!this.redrawing) finish(true); }); // not when a redraw removes it
     return input;
   }
 

@@ -3,7 +3,7 @@ module github.com/bhr-tools/inventory
 go 1.26.0
 
 require (
-	github.com/bhr-tools/kit v0.1.23
+	github.com/bhr-tools/kit v0.1.26
 	modernc.org/sqlite v1.60.1 // indirect
 )
 
